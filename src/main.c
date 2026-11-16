@@ -31,6 +31,9 @@
 #define WINDOW_MIN_WIDTH 680
 #define WINDOW_MIN_HEIGHT 640
 #define WPCTL_TIMEOUT_SECONDS 5
+#define REFRESH_INTERVAL_SECONDS 5
+#define DEFAULT_BUTTON_WIDTH 188
+#define REFRESH_BUTTON_WIDTH 138
 #define STATUS_TOP 564
 #define STATUS_HEIGHT 54
 #define REFRESH_TOP (STATUS_TOP + 8)
@@ -460,7 +463,7 @@ static void read_device_volume(AudioDevice *device) {
     device->volume_known = 1;
 }
 
-static void refresh_devices(void) {
+static void refresh_devices(int announce) {
     char *argv[] = { "wpctl", "status", NULL };
     char output[COMMAND_OUTPUT];
     int result = run_wpctl(argv, output, sizeof(output));
@@ -536,10 +539,42 @@ static void refresh_devices(void) {
     } else if (!app.input_count) {
         set_message("%s", tr("No input devices found.",
                              "Giriş aygıtı bulunamadı."));
-    } else {
+    } else if (announce) {
         set_message("%s", tr("Audio devices refreshed.",
                              "Ses aygıtları yenilendi."));
     }
+}
+
+static int device_state_changed(const AudioDevice *before,
+                                const AudioDevice *after) {
+    return before->id != after->id ||
+           strcmp(before->name, after->name) != 0 ||
+           before->is_default != after->is_default ||
+           before->volume != after->volume ||
+           before->muted != after->muted ||
+           before->volume_known != after->volume_known;
+}
+
+static int app_state_changed(const AppState *before, const AppState *after) {
+    if (before->have_status != after->have_status ||
+        before->output_count != after->output_count ||
+        before->input_count != after->input_count ||
+        before->output_selected != after->output_selected ||
+        before->input_selected != after->input_selected ||
+        strcmp(before->message, after->message) != 0) {
+        return 1;
+    }
+    for (size_t i = 0; i < before->output_count; i++) {
+        if (device_state_changed(&before->output[i], &after->output[i])) {
+            return 1;
+        }
+    }
+    for (size_t i = 0; i < before->input_count; i++) {
+        if (device_state_changed(&before->input[i], &after->input[i])) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static AudioDevice *selected_device(int input) {
@@ -571,7 +606,7 @@ static void set_default_device(int input) {
         set_message("%s: %s",
                     tr("Default device changed", "Varsayılan aygıt değişti"),
                     device->name);
-        refresh_devices();
+        refresh_devices(0);
     }
 }
 
@@ -704,8 +739,20 @@ static int device_name_max_width(int window_width) {
 
 static int status_message_max_width(int window_width) {
     const int message_x = 52;
-    const int refresh_button_x = window_width - 174;
+    const int refresh_button_x = window_width - 190;
     return refresh_button_x - message_x - 12;
+}
+
+static int default_button_x(int window_width) {
+    return window_width - 240;
+}
+
+static int refresh_button_x(int window_width) {
+    return window_width - 190;
+}
+
+static int inside_rect(int x, int y, int left, int top, int width, int height) {
+    return x >= left && x < left + width && y >= top && y < top + height;
 }
 
 static int footer_visible(int window_height) {
@@ -716,7 +763,7 @@ static void draw_button(Ui *ui, int x, int y, int width, int height,
                         const char *label, int active) {
     fill_rect(ui, active ? &ui->accent : &ui->panel_edge,
               x, y, width, height);
-    int label_width = (int)strlen(label) * 7;
+    int label_width = text_pixel_width(ui, label, strlen(label));
     int text_x = x + (width - label_width) / 2;
     if (text_x < x + 7) {
         text_x = x + 7;
@@ -793,8 +840,9 @@ static void draw_panel(Ui *ui, int top, const char *title, int input) {
     draw_button(ui, x + 16, row_y, 40, 40, "<", 0);
     draw_text_fit(ui, &ui->text, x + 70, row_y + 25,
                   device_name_max_width(ui->width), name);
-    draw_button(ui, ui->width - 292, row_y, 40, 40, ">", 0);
-    draw_button(ui, ui->width - 238, row_y, 202, 40,
+    draw_button(ui, ui->width - 296, row_y, 40, 40, ">", 0);
+    draw_button(ui, default_button_x(ui->width), row_y,
+                DEFAULT_BUTTON_WIDTH, 40,
                 tr("Set as default", "Varsayılan yap"),
                 device && device->is_default);
 
@@ -854,7 +902,8 @@ static void draw_ui(Ui *ui) {
                   app.message[0] ? app.message :
                   tr("Connecting to PipeWire…",
                      "PipeWire'a bağlanılıyor…"));
-    draw_button(ui, ui->width - 174, REFRESH_TOP, 138, REFRESH_HEIGHT,
+    draw_button(ui, refresh_button_x(ui->width), REFRESH_TOP,
+                REFRESH_BUTTON_WIDTH, REFRESH_HEIGHT,
                 tr("Refresh", "Yenile"), 0);
     if (footer_visible(ui->height)) {
         draw_text_fit(ui, &ui->muted_text, 38, ui->height - 22,
@@ -865,6 +914,13 @@ static void draw_ui(Ui *ui) {
     copy_to_window(ui, 0, 0, (unsigned int)ui->width,
                    (unsigned int)ui->height);
     XFlush(ui->display);
+}
+
+static void refresh_with_feedback(Ui *ui) {
+    set_message("%s", tr("Refreshing audio devices…",
+                         "Ses aygıtları yenileniyor…"));
+    draw_ui(ui);
+    refresh_devices(1);
 }
 
 static int parse_self_test(void) {
@@ -898,8 +954,18 @@ static int parse_self_test(void) {
         fprintf(stderr, "wpctl volume parser self-test failed\n");
         return 1;
     }
+    int default_x = default_button_x(WINDOW_MIN_WIDTH);
+    int refresh_x = refresh_button_x(WINDOW_MIN_WIDTH);
     if (device_name_max_width(WINDOW_MIN_WIDTH) <= 0 ||
         status_message_max_width(WINDOW_MIN_WIDTH) <= 0 ||
+        !inside_rect(default_x + 1, 62 + 49, default_x, 62 + 48,
+                     DEFAULT_BUTTON_WIDTH, 40) ||
+        inside_rect(default_x + DEFAULT_BUTTON_WIDTH, 62 + 49, default_x,
+                    62 + 48, DEFAULT_BUTTON_WIDTH, 40) ||
+        !inside_rect(refresh_x + 1, REFRESH_TOP + 1, refresh_x, REFRESH_TOP,
+                     REFRESH_BUTTON_WIDTH, REFRESH_HEIGHT) ||
+        inside_rect(WINDOW_MIN_WIDTH - 52, REFRESH_TOP + 1, refresh_x,
+                    REFRESH_TOP, REFRESH_BUTTON_WIDTH, REFRESH_HEIGHT) ||
         REFRESH_TOP + REFRESH_HEIGHT > STATUS_TOP + STATUS_HEIGHT ||
         footer_visible(WINDOW_MIN_HEIGHT) ||
         !footer_visible(WINDOW_DEFAULT_HEIGHT)) {
@@ -1050,7 +1116,7 @@ int main(int argc, char **argv) {
         return parse_self_test();
     }
     if (argc > 1 && strcmp(argv[1], "--check-backend") == 0) {
-        refresh_devices();
+        refresh_devices(1);
         puts(app.message);
         return app.have_status ? 0 : 1;
     }
@@ -1069,19 +1135,25 @@ int main(int argc, char **argv) {
     int active_input = 0;
     int dragging_slider = 0;
     int dragging_input = 0;
-    refresh_devices();
+    refresh_devices(1);
     draw_ui(&ui);
 
     while (keep_running) {
         fd_set read_set;
         FD_ZERO(&read_set);
         FD_SET(ConnectionNumber(ui.display), &read_set);
-        struct timeval timeout = { .tv_sec = 2, .tv_usec = 0 };
+        struct timeval timeout = {
+            .tv_sec = REFRESH_INTERVAL_SECONDS,
+            .tv_usec = 0
+        };
         int ready = select(ConnectionNumber(ui.display) + 1,
                            &read_set, NULL, NULL, &timeout);
         if (ready == 0) {
-            refresh_devices();
-            draw_ui(&ui);
+            AppState previous = app;
+            refresh_devices(0);
+            if (app_state_changed(&previous, &app)) {
+                draw_ui(&ui);
+            }
             continue;
         }
         if (ready < 0) {
@@ -1121,7 +1193,7 @@ int main(int argc, char **argv) {
                 } else if (key == XK_Tab) {
                     active_input = !active_input;
                 } else if (key == XK_r || key == XK_R) {
-                    refresh_devices();
+                    refresh_with_feedback(&ui);
                 } else if (key == XK_Left || key == XK_Right) {
                     move_selection(active_input, key == XK_Left ? -1 : 1);
                 } else if (key == XK_m || key == XK_M) {
@@ -1152,15 +1224,14 @@ int main(int argc, char **argv) {
                 int slider_right = panel_left + panel_width - 22;
                 active_input = input;
 
-                if (y >= top + 48 && y <= top + 88) {
-                    if (x <= panel_left + 56) {
-                        move_selection(input, -1);
-                    } else if (x >= ui.width - 292 &&
-                               x <= ui.width - 252) {
-                        move_selection(input, 1);
-                    } else if (x >= ui.width - 238) {
-                        set_default_device(input);
-                    }
+                if (inside_rect(x, y, panel_left + 16, top + 48, 40, 40)) {
+                    move_selection(input, -1);
+                } else if (inside_rect(x, y, ui.width - 296, top + 48,
+                                       40, 40)) {
+                    move_selection(input, 1);
+                } else if (inside_rect(x, y, default_button_x(ui.width),
+                                       top + 48, DEFAULT_BUTTON_WIDTH, 40)) {
+                    set_default_device(input);
                 } else if (y >= top + 132 && y <= top + 152 &&
                            x >= slider_left && x <= slider_right) {
                     dragging_slider = 1;
@@ -1170,10 +1241,10 @@ int main(int argc, char **argv) {
                 } else if (y >= top + 164 && y <= top + 206 &&
                            x >= panel_left + 16 && x <= panel_left + 186) {
                     toggle_mute(selected_device(input));
-                } else if (y >= REFRESH_TOP &&
-                           y <= REFRESH_TOP + REFRESH_HEIGHT &&
-                           x >= ui.width - 174 && x <= ui.width - 36) {
-                    refresh_devices();
+                } else if (inside_rect(x, y, refresh_button_x(ui.width),
+                                       REFRESH_TOP, REFRESH_BUTTON_WIDTH,
+                                       REFRESH_HEIGHT)) {
+                    refresh_with_feedback(&ui);
                 }
                 draw_ui(&ui);
             } else if (event.type == MotionNotify && dragging_slider &&

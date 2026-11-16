@@ -27,24 +27,26 @@ client is commonly provided by `pipewire-bin`:
 sudo apt-get install pipewire-bin wireplumber
 ```
 
-Build without installing:
+The Python build driver handles compile, test, run, install, and uninstall
+directly; it does not rely on Makefile timestamp rules. A build command always
+recompiles `src/main.c`.
 
 ```sh
-sh install.sh build
-./build/GnuChanSound
+python3 makefile.py build
+python3 makefile.py run
+python3 makefile.py check
 ```
 
-Or install the binary and desktop-menu entry under `/usr/local` and
-`/usr/share/applications`:
+Install the binary and desktop-menu entry under `~/.local` without root:
 
 ```sh
-sh install.sh install
+python3 makefile.py install --prefix "$HOME/.local"
 ```
 
-The script uses `sudo` for installation if needed. Other actions are
-`sh install.sh run`, `sh install.sh check`, and `sh install.sh uninstall`.
-`make check` builds the program and runs parser, backend-diagnostic, and (when
-available) headless X11 startup smoke checks. Build output stays under `build/`.
+For a system install, use `python3 makefile.py install` (sudo is requested if
+needed). `uninstall`, `clean`, and `test-install` are also available. The
+`Makefile` and `install.sh` remain compatibility wrappers around the Python
+driver. Build output stays under `build/`.
 
 ## Controls
 

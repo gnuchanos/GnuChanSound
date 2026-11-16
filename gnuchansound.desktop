@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=GnuChanSound
+Name=GnuChan Sound
 Comment=Select PipeWire audio devices and control volume
 Exec=/usr/local/bin/GnuChanSound
 Terminal=false
