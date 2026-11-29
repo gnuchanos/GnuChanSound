@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PROGRAM = "GnuChanSound"
-SOURCE = ROOT / "src" / "main.c"
+SOURCES = [ROOT / "src" / "main.c", ROOT / "src" / "gnuchan_lang.c"]
 DESKTOP = ROOT / "gnuchansound.desktop"
 DEFAULT_OUTPUT = Path("build") / PROGRAM
 
@@ -52,7 +52,9 @@ def build(output: Path) -> Path:
     command = [
         compiler, "-std=c11", "-Wall", "-Wextra", "-Wpedantic",
         *shlex.split(os.environ.get("CFLAGS", "-O2 -g")),
-        f'-DGNUCHAN_SOUND_VERSION="{version}"', str(SOURCE), "-o", str(output),
+        f'-DGNUCHAN_SOUND_VERSION="{version}"',
+        *[str(s) for s in SOURCES],
+        "-o", str(output),
         *shlex.split(flags.stdout), "-lm",
     ]
     print("==> Building GnuChanSound", flush=True)

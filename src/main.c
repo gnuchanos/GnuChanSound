@@ -2,6 +2,8 @@
 
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
+
+#include "gnuchan_lang.h"
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <X11/Xft/Xft.h>
@@ -1052,13 +1054,35 @@ static int init_ui(Ui *ui) {
         return 0;
     }
     ui->gc = XCreateGC(ui->display, ui->window, 0, NULL);
-    color(ui, &ui->background, "#17131f");
-    color(ui, &ui->panel, "#211b2b");
-    color(ui, &ui->panel_edge, "#40334f");
-    color(ui, &ui->text, "#f3eaff");
-    color(ui, &ui->muted_text, "#b8a9c9");
-    color(ui, &ui->accent, "#a855f7");
-    color(ui, &ui->track, "#51445e");
+    const char *bg="#17131f", *panel="#211b2b", *edge="#40334f", *text="#f3eaff", *muted="#b8a9c9", *accent="#a855f7", *track="#51445e";
+    {
+        typedef struct { const char *name,*bg,*panel,*edge,*text,*muted,*accent,*track; } P;
+        static const P presets[] = {
+            {"Purple","#1a0b2e","#241033","#7b2cbf","#e0c3fc","#9d7bba","#c77dff","#32143f"},
+            {"Black","#101010","#202020","#666666","#f5f5f5","#b8b8b8","#c4c4c4","#383838"},
+            {"White","#ffffff","#e8e8e8","#666666","#171717","#5a5a5a","#414141","#d4d4d4"},
+            {"Gray","#101010","#202020","#666666","#f5f5f5","#b8b8b8","#a0a0a0","#383838"},
+            {"Blue","#161e27","#27323f","#5e82aa","#ebf0f5","#a4b4c6","#55a5ff","#40566f"},
+            {"Green","#17231a","#28382c","#61966f","#ebf2ed","#a5bdab","#5bd27a","#41634a"},
+            {"Orange","#271e16","#3f3127","#aa7e5d","#f5efeb","#c6b2a3","#ff9c52","#6f543f"},
+            {"Yellow","#252214","#3b3623","#a09053","#f4f2e9","#c1ba9f","#e7c43c","#695f39"},
+            {"Red","#27181a","#3f292c","#aa666e","#f5eced","#c6a7ab","#ff6678","#6f4449"},
+            {"Pink","#271a20","#3f2c35","#aa6e8a","#f5edf1","#c6abb7","#ff78b7","#6f495b"},
+        };
+        const char *xdg=getenv("XDG_CONFIG_HOME"), *home=getenv("HOME"); char sp[1024];
+        if(xdg&&*xdg) snprintf(sp,sizeof(sp),"%s/GnuChanSettings/system.conf",xdg);
+        else if(home&&*home) snprintf(sp,sizeof(sp),"%s/.config/GnuChanSettings/system.conf",home); else sp[0]='\0';
+        FILE *sf=sp[0]?fopen(sp,"r"):NULL; char name[64]="Purple";
+        if(sf){ char ln[512]; while(fgets(ln,sizeof(ln),sf)){ char *q=ln; while(*q==' '||*q=='\t')q++; if(strncmp(q,"ThemeColor",10)!=0) continue; char *e=strchr(q,'='); if(!e) continue; char *v=e+1; while(*v==' '||*v=='\t'||*v=='"'||*v=='\'')v++; size_t n=strcspn(v," \t\r\n\"'#;,"); if(n>0&&n<sizeof(name)){memcpy(name,v,n);name[n]='\0';} break;} fclose(sf);} 
+        for(size_t i=0;i<sizeof(presets)/sizeof(presets[0]);i++){ if(strcmp(presets[i].name,name)!=0) continue; bg=presets[i].bg; panel=presets[i].panel; edge=presets[i].edge; text=presets[i].text; muted=presets[i].muted; accent=presets[i].accent; track=presets[i].track; break; }
+    }
+    color(ui, &ui->background, bg);
+    color(ui, &ui->panel, panel);
+    color(ui, &ui->panel_edge, edge);
+    color(ui, &ui->text, text);
+    color(ui, &ui->muted_text, muted);
+    color(ui, &ui->accent, accent);
+    color(ui, &ui->track, track);
     color(ui, &ui->green, "#53d769");
     color(ui, &ui->red, "#ff6b6b");
     XSetWindowBackground(ui->display, ui->window, ui->background.pixel);
@@ -1107,6 +1131,7 @@ static void signal_stop(int signal_number) {
 }
 
 int main(int argc, char **argv) {
+    gnuchan_lang_init();
     load_language();
     if (argc > 1 && strcmp(argv[1], "--version") == 0) {
         puts("GnuChanSound " GNUCHAN_SOUND_VERSION);
