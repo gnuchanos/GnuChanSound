@@ -680,6 +680,21 @@ static void fill_rect(Ui *ui, XftColor *fill, int x, int y, int width,
                    (unsigned int)width, (unsigned int)height);
 }
 
+static void draw_bevel(Ui *ui, int x, int y, int width, int height,
+                       int pressed) {
+    if (width < 2 || height < 2) return;
+    XSetForeground(ui->display, ui->gc,
+                   pressed ? ui->panel_edge.pixel : ui->text.pixel);
+    XDrawLine(ui->display, ui->buffer, ui->gc, x, y, x + width - 1, y);
+    XDrawLine(ui->display, ui->buffer, ui->gc, x, y, x, y + height - 1);
+    XSetForeground(ui->display, ui->gc,
+                   pressed ? ui->text.pixel : ui->panel_edge.pixel);
+    XDrawLine(ui->display, ui->buffer, ui->gc, x, y + height - 1,
+              x + width - 1, y + height - 1);
+    XDrawLine(ui->display, ui->buffer, ui->gc, x + width - 1, y,
+              x + width - 1, y + height - 1);
+}
+
 static void draw_text(Ui *ui, XftColor *ink, int x, int baseline,
                       const char *text) {
     XftDrawStringUtf8(ui->draw, ink, ui->font, x, baseline,
@@ -770,6 +785,7 @@ static void draw_button(Ui *ui, int x, int y, int width, int height,
     if (text_x < x + 7) {
         text_x = x + 7;
     }
+    draw_bevel(ui, x, y, width, height, active);
     draw_text(ui, &ui->text, text_x, y + height / 2 + 5, label);
 }
 
@@ -824,6 +840,7 @@ static void draw_panel(Ui *ui, int top, const char *title, int input) {
     XSetForeground(ui->display, ui->gc, ui->panel_edge.pixel);
     XDrawRectangle(ui->display, ui->buffer, ui->gc, x, top,
                    (unsigned int)width, 229);
+    draw_bevel(ui, x, top, width, 230, 0);
     draw_text(ui, &ui->accent, x + 20, top + 30, title);
 
     AudioDevice *device = selected_device(input);
